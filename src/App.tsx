@@ -77,7 +77,7 @@ function Overview({ view: v }: { view: OrderView }) {
             <>
               <p>
                 Вне счёта —{" "}
-                <a id="progress" href={"#item-" + pending.id}>
+                <a tabIndex={0} id="progress" href={"#item-" + pending.id}>
                   №{pending.id} {pending.clientName}
                 </a>
               </p>
@@ -114,6 +114,7 @@ function Overview({ view: v }: { view: OrderView }) {
         {v.invoice ? (
           <div>
             <a
+              tabIndex={0}
               className={s.download}
               download={v.invoice.filename}
               href={v.invoice.url}
@@ -181,7 +182,7 @@ function Position({ item: i, canReturn }: { item: Item; canReturn: boolean }) {
         <div className={s.pending}>
           В счёт не входит
           {canReturn && (
-            <a href="#progress">
+            <a tabIndex={0} href="#progress">
               К сводке <ArrowUp size={16} />
             </a>
           )}
