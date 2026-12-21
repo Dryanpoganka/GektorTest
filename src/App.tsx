@@ -13,6 +13,7 @@ import { order } from "./data";
 import {
   formatMoney,
   getOrder,
+  matchedNumbers,
   type OrderView,
   type Item,
   type Scenario,
@@ -39,9 +40,28 @@ function Payer({ payer }: { payer: OrderView["payer"] }) {
   );
 }
 
-function Overview({ view: v }: { view: OrderView }) {
-  const pending = v.items.find((i) => i.status === "pending");
+export function Overview({ view: v }: { view: OrderView }) {
+  const pending = v.items.filter((i) => i.status === "pending");
   const paid = v.paymentStatus === "paid";
+  if (v.stage === "received") {
+    return (
+      <section
+        className={s.received}
+        aria-label="Обработка заявки"
+        aria-live="polite"
+      >
+        <Clock3 size={22} />
+        <div>
+          <h2>Заявка принята</h2>
+          <p>
+            Подбор ещё не начался. Когда подберём товары, здесь появятся цены и
+            сроки отгрузки.
+          </p>
+          <p>Счёт ещё не выставлен. От вас пока ничего не требуется.</p>
+        </div>
+      </section>
+    );
+  }
   return (
     <section
       className={s.overview}
@@ -52,41 +72,37 @@ function Overview({ view: v }: { view: OrderView }) {
         <p className={s.steps}>
           Заявка принята <ArrowRight size={15} />{" "}
           <strong>
-            {v.stage === "complete"
-              ? "Подбор завершён"
-              : v.stage === "received"
-                ? "В очереди на подбор"
-                : "Подбираем товары"}
+            {v.stage === "complete" ? "Подбор завершён" : "Подбираем товары"}
           </strong>
         </p>
         <h2>
           Подобрали {v.processedCount} из {v.totalCount} позиций
         </h2>
-        <div className={s.track} aria-hidden="true">
-          {v.items.map((item) => (
-            <i key={item.id} data-ready={item.status === "matched"} />
-          ))}
-        </div>
-        {v.stage === "received" ? (
-          <p>
-            Мы подберём товары и подготовим предложение. Пока от вас ничего не
-            требуется.
-          </p>
-        ) : (
-          pending && (
-            <>
-              <p>
-                Вне счёта —{" "}
-                <a tabIndex={0} id="progress" href={"#item-" + pending.id}>
-                  №{pending.id} {pending.clientName}
+        {pending.length > 0 && (
+          <>
+            <p className={s.excluded}>
+              Вне счёта —
+              {pending.map((item, index) => (
+                <a
+                  key={item.id}
+                  tabIndex={0}
+                  className={s.jump}
+                  id={index === 0 ? "progress" : undefined}
+                  href={"#item-" + item.id}
+                  aria-label={`№${item.id} ${item.clientName}`}
+                >
+                  №{item.id}
+                  {pending.length === 1 && " " + item.clientName}
                 </a>
-              </p>
-              <p>
-                Мы уточним цену, итог может измениться. Пока от вас ничего не
-                требуется.
-              </p>
-            </>
-          )
+              ))}
+            </p>
+            <p>
+              {paid
+                ? "Стоимость остальных товаров уточняем."
+                : "Итог может измениться после подбора."}{" "}
+              Пока ничего делать не нужно.
+            </p>
+          </>
         )}
       </div>
       <div className={s.bill}>
@@ -97,6 +113,8 @@ function Overview({ view: v }: { view: OrderView }) {
                 <FileText size={17} />
                 Счёт {v.invoice.number}
               </>
+            ) : paid ? (
+              "Сумма оплаты"
             ) : (
               "Стоимость товаров"
             )}
@@ -108,7 +126,8 @@ function Overview({ view: v }: { view: OrderView }) {
           <p>
             {v.totalKopecks === null
               ? "Счёт ещё не выставлен"
-              : "За " + v.processedCount + " подобранных позиций"}
+              : (paid ? "Оплачены позиции №" : "В счёте позиции №") +
+                matchedNumbers(v.items)}
           </p>
         </div>
         {v.invoice ? (
@@ -125,14 +144,16 @@ function Overview({ view: v }: { view: OrderView }) {
             <small>Учебный счёт, не для оплаты</small>
           </div>
         ) : (
-          paid && <p>Готовим отгрузку. Обновлённого PDF пока нет.</p>
+          paid && (
+            <p>Исходный PDF не отражает оплату. Обновлённого счёта пока нет.</p>
+          )
         )}
       </div>
     </section>
   );
 }
 
-function Position({ item: i, canReturn }: { item: Item; canReturn: boolean }) {
+function Position({ item: i }: { item: Item }) {
   const ready = i.status === "matched";
   return (
     <li className={s.row} id={"item-" + i.id} tabIndex={-1}>
@@ -181,11 +202,9 @@ function Position({ item: i, canReturn }: { item: Item; canReturn: boolean }) {
       ) : (
         <div className={s.pending}>
           В счёт не входит
-          {canReturn && (
-            <a tabIndex={0} href="#progress">
-              К сводке <ArrowUp size={16} />
-            </a>
-          )}
+          <a tabIndex={0} href="#progress">
+            К сводке <ArrowUp size={16} />
+          </a>
         </div>
       )}
     </li>
@@ -195,6 +214,7 @@ function Position({ item: i, canReturn }: { item: Item; canReturn: boolean }) {
 export function App() {
   const [scenario, setScenario] = useState<Scenario>("initial");
   const v = getOrder(order, scenario);
+  const received = v.stage === "received";
   return (
     <>
       <header>
@@ -223,29 +243,44 @@ export function App() {
         </div>
         <Overview view={v} />
         <section aria-labelledby="items">
-          <h2 id="items">Сверка позиций</h2>
+          <h2 id="items">{received ? "Товары в заявке" : "Сверка позиций"}</h2>
           <div className={s.sheet}>
-            <div aria-hidden="true" className={s.head}>
-              <span>№</span>
-              <span>Ваша заявка</span>
-              <span>Предложение поставщика</span>
-              <span>Кол-во</span>
-              <span>Цена за ед.</span>
-              <span>Сумма</span>
-              <span>Отгрузка</span>
-            </div>
+            {!received && (
+              <div aria-hidden="true" className={s.head}>
+                <span>№</span>
+                <span>Ваша заявка</span>
+                <span>Предложение поставщика</span>
+                <span>Кол-во</span>
+                <span>Цена за ед.</span>
+                <span>Сумма</span>
+                <span>Отгрузка</span>
+              </div>
+            )}
             <ol>
-              {v.items.map((item) => (
-                <Position
-                  key={item.id}
-                  item={item}
-                  canReturn={v.stage === "matching"}
-                />
-              ))}
+              {v.items.map((item) =>
+                received ? (
+                  <li
+                    key={item.id}
+                    id={"item-" + item.id}
+                    className={s.request}
+                  >
+                    <span className={s.number}>
+                      {String(item.id).padStart(2, "0")}
+                    </span>
+                    <span>{item.clientName}</span>
+                    <strong>
+                      {item.quantity} {item.unit}
+                    </strong>
+                  </li>
+                ) : (
+                  <Position key={item.id} item={item} />
+                ),
+              )}
             </ol>
             {v.totalKopecks !== null && (
               <footer>
-                Итого за {v.processedCount} позиций{" "}
+                {v.paymentStatus === "paid" ? "Оплачено" : "Итого"} за{" "}
+                {v.processedCount} позиций{" "}
                 <strong>{formatMoney(v.totalKopecks)}</strong>
               </footer>
             )}

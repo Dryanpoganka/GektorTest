@@ -54,6 +54,16 @@ export function getOrder(source: SourceOrder, scenario: Scenario): OrderView {
   };
 }
 
+export function matchedNumbers(items: readonly Item[]) {
+  const ids = items
+    .filter((item) => item.status === "matched")
+    .map((item) => item.id);
+  if (ids.length > 1 && ids.every((id, index) => id === ids[0] + index)) {
+    return ids[0] + "–" + ids.at(-1);
+  }
+  return ids.join(", ");
+}
+
 const rubles = new Intl.NumberFormat("ru-RU", {
   style: "currency",
   currency: "RUB",

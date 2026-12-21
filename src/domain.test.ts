@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 import raw from "../order.json";
 import { order, parseOrder } from "./data";
-import { formatMoney, getOrder, summarize } from "./domain";
+import { formatMoney, getOrder, matchedNumbers, summarize } from "./domain";
 
 it("сверяет произведения, суммы строк и контрольный итог", () => {
   const matched = order.items.filter((row) => row.status === "matched");
@@ -92,4 +92,31 @@ it("форматирует рубли и копейки", () => {
   expect(formatMoney(13178600)).toMatch(/^131\s786\s₽$/);
   expect(formatMoney(1)).toMatch(/^0,01\s₽$/);
   expect(formatMoney(0)).toMatch(/^0\s₽$/);
+});
+
+it("не включает пропуски в диапазон номеров счёта", () => {
+  expect(matchedNumbers(order.items)).toBe("1–9");
+  expect(matchedNumbers([order.items[0], order.items[9], order.items[2]])).toBe(
+    "1, 3",
+  );
+});
+
+it("различает отсутствие цены, бесплатное предложение и сумму с копейками", () => {
+  const first = order.items[0];
+  if (first.status !== "matched") throw new Error("Нет предложения №1");
+  for (const price of [0, 123]) {
+    const row = {
+      ...first,
+      unitPriceKopecks: price,
+      lineTotalKopecks: 8 * price,
+      shippingEta: null,
+    };
+    const items = [row, order.items[9], { ...order.items[9], id: 11 }];
+    expect(summarize(items)).toEqual({
+      processedCount: 1,
+      totalCount: 3,
+      stage: "matching",
+      totalKopecks: 8 * price,
+    });
+  }
 });

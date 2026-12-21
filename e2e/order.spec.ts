@@ -25,8 +25,11 @@ test("Сверка заявки, реквизитов и скачанного с
   await expect(body).toContainText(/не оплачено/i);
 
   const summary = page.locator("details summary");
+  await page.evaluate(() => document.fonts.ready);
   await summary.focus();
+  const closed = await summary.boundingBox();
   await summary.press("Enter");
+  expect(await summary.boundingBox()).toEqual(closed);
   const { inn, kpp, address, email } = order.payer;
   for (const value of [
     new RegExp(`\\b${inn}\\b`),
@@ -59,9 +62,14 @@ test("Сверка заявки, реквизитов и скачанного с
       if (text === null) throw new Error(`Нет данных предложения №${item.id}`);
       await expect(row).toContainText(text);
     }
-    for (const amount of [item.unitPriceKopecks, item.lineTotalKopecks]) {
+    for (const [label, amount] of [
+      ["Цена за ед.", item.unitPriceKopecks],
+      ["Сумма", item.lineTotalKopecks],
+    ] as const) {
       if (amount === null) throw new Error(`Нет стоимости №${item.id}`);
-      await expect(row).toContainText(money.format(amount / 100));
+      await expect(
+        row.getByText(label, { exact: true }).locator(".."),
+      ).toHaveText(label + money.format(amount / 100));
     }
   }
 
@@ -70,6 +78,7 @@ test("Сверка заявки, реквизитов и скачанного с
   await page.keyboard.press("Tab");
   await page.keyboard.press("Tab");
   await expect(invoice).toBeFocused();
+  await expect(page.getByText(/Учебный счёт, не для оплаты/)).toBeVisible();
   const downloading = page.waitForEvent("download");
   await invoice.press("Enter");
   const download = await downloading;
@@ -79,20 +88,28 @@ test("Сверка заявки, реквизитов и скачанного с
   expect(errors).toEqual([]);
 });
 
-test("Переход к ожидающей позиции и обратно с клавиатуры", async ({ page }) => {
-  await page.emulateMedia({ reducedMotion: "reduce" });
-  await page.goto("/");
-  const jump = page.locator('a[href="#item-10"]');
-  await jump.focus();
-  await jump.press("Enter");
-  await expect(page.locator("#item-10")).toBeFocused();
-  await expect(page.locator("#item-10")).toBeInViewport();
-  await page.keyboard.press("Tab");
-  await expect(page.locator('a[href="#progress"]')).toBeFocused();
-  await page.keyboard.press("Enter");
-  await expect(page.locator("#progress")).toBeInViewport();
-  await expect(page.locator("#progress")).toBeFocused();
-});
+for (const width of [390, 1366]) {
+  test(`Переход к ожидающей позиции и обратно с клавиатуры, ${width} px`, async ({
+    page,
+  }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto("/");
+    const jump = page.locator('a[href="#item-10"]');
+    await page.setViewportSize({ width, height: width === 390 ? 844 : 768 });
+    await jump.focus();
+    await jump.press("Enter");
+    await expect(page.locator("#item-10")).toBeFocused();
+    await expect(page.locator("#item-10")).toBeInViewport();
+    await page.keyboard.press("Tab");
+    await expect(page.locator('a[href="#progress"]')).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(page.locator("#progress")).toBeInViewport();
+    await expect(page.locator("#progress")).toBeFocused();
+    await expect(
+      page.getByRole("heading", { name: /Подобрали/ }),
+    ).toBeInViewport({ ratio: 1 });
+  });
+}
 
 test("Смена сценария не меняет исходную заявку и не выдаёт устаревший PDF", async ({
   page,
@@ -107,7 +124,15 @@ test("Смена сценария не меняет исходную заявк�
   await scenario.selectOption("received");
   await expect(invoice).toHaveCount(0);
   await expect(rows).toHaveCount(order.totalCount);
-  await expect(page.locator("body")).not.toContainText(/₽|DEMO-001/);
+  await expect(page.locator("body")).not.toContainText(
+    /₽|DEMO-001|Не оплачено/,
+  );
+  await expect(page.getByText(/Счёт ещё не выставлен/)).toHaveCount(1);
+  for (const item of order.items) {
+    const row = page.locator(`#item-${item.id}`);
+    await expect(row).toContainText(item.clientName);
+    await expect(row).toContainText(`${item.quantity} ${item.unit}`);
+  }
   await scenario.selectOption("paid");
   await expect(invoice).toHaveCount(0);
   await expect(page.locator("body")).not.toContainText(/не оплачено/i);
@@ -115,7 +140,9 @@ test("Смена сценария не меняет исходную заявк�
   await expect(page.locator("body")).toContainText(
     money.format(order.totalKopecks / 100),
   );
+  await expect(page.locator("footer")).toContainText("Оплачено");
   await scenario.selectOption("initial");
+  await expect(page.locator("footer")).not.toContainText("Оплачено");
   await expect(invoice).toBeVisible();
   await expect(page.locator("body")).toContainText(/не оплачено/i);
   await expect(rows).toHaveText(original, { useInnerText: true });

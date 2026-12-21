@@ -13,6 +13,8 @@ coverage/
 playwright-report/
 test-results/
 PROMPT.md
+/PROMPT-*.md
+/SECOND_PASS.md
 INTERVIEW.md
 *.tsbuildinfo
 AGENTS.md
